@@ -152,7 +152,8 @@ function numberOldDocs_(sh) {
     try { const f = DriveApp.getFileById(driveId_(x.r[7])); f.setName(num + docExt_(f.getMimeType())); } catch (e) {}
   });
 }
-const DOCS_MAX_MAIL = 15; // nejvýš dokladů v jednom e-mailu (velikost příloh)
+const DOCS_MAX_MAIL = 15; // nejvýš dokladů v jednom e-mailu
+const DOCS_MAX_MAIL_BYTES = 17 * 1024 * 1024; // nejvýš příloh v jednom e-mailu (Gmail má limit 25 MB včetně kódování příloh)
 
 function docsSheet_() {
   const ss = docsSS_();
@@ -314,7 +315,16 @@ function receiptsSendCore_(who, pick, message, extra) {
     const chosen = [], skipped = [];
     v.forEach((r, i) => { if (r[9] && pick(r)) (docClosed_(r[8]) ? skipped : chosen).push({ n: i + 2, r: r }); });
     if (!chosen.length) return { ok: true, count: 0, skipped: skipped.length };
-    const batch = chosen.slice(0, DOCS_MAX_MAIL), files = [], lines = [], items = [];
+    // dávka: nejvýš DOCS_MAX_MAIL dokladů a celkem nejvýš DOCS_MAX_MAIL_BYTES příloh (vícestránková vyúčtování bývají velká);
+    // první doklad se vezme vždy, zbytek se pošle dalším odesláním (aplikace i okno hlásí „zbývá N“)
+    const batch = []; let bytes = 0;
+    for (const x of chosen) {
+      if (batch.length >= DOCS_MAX_MAIL) break;
+      let sz = 0; try { sz = DriveApp.getFileById(driveId_(x.r[7])).getSize(); } catch (e) {}
+      if (batch.length && bytes + sz > DOCS_MAX_MAIL_BYTES) break;
+      batch.push(x); bytes += sz;
+    }
+    const files = [], lines = [], items = [];
     let sum = 0;
     batch.forEach((x, k) => {
       const r = x.r, d = Object.prototype.toString.call(r[1]) === '[object Date]' ? Utilities.formatDate(r[1], tz, 'd. M. yyyy') : String(r[1]);
