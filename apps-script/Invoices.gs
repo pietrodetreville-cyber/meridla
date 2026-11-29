@@ -93,8 +93,8 @@ function invDup_(rows, d, v) {
 }
 // zápis řádku faktury do listu Doklady (soubor už je ve složce Doklady)
 function invAppend_(sh, f, v, d, who, rid, num, note) {
-  const row = docAppend_(sh, [new Date(), v.issued || v.duzp, v.amount, v.vendor, String(d.purpose).trim().slice(0, 200), String(d.building || '').slice(0, 40), who, f.getUrl(), 'nový', rid, String(note || '').slice(0, 300), '', false, '', '', num, 'faktura', v.invNo, v.duzp || '', v.due || '']);
-  sh.getRange(row, dc_(sh, COL_DSEL)).insertCheckboxes();
+  const row = docAppend_(sh, [new Date(), v.issued || v.duzp, v.amount, v.vendor, String(d.purpose).trim().slice(0, 200), String(d.building || '').slice(0, 40), who, f.getUrl(), docStatus_(d), rid, String(note || '').slice(0, 300), '', docStatus_(d) === DOC_ONLY ? '' : false, '', '', num, 'faktura', v.invNo, v.duzp || '', v.due || '']);
+  if (docStatus_(d) !== DOC_ONLY) sh.getRange(row, dc_(sh, COL_DSEL)).insertCheckboxes();
   setPhotoLink_(sh, row, dc_(sh, 8), '📄 ' + num, f.getUrl());
 }
 

@@ -12,7 +12,7 @@ function dashRefresh_() {
   const ss = dashSS_(), tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const rows = docRows_(src).filter(r => r[9]);
   const isD = x => Object.prototype.toString.call(x) === '[object Date]';
-  const sent = r => /^odesl/i.test(String(r[8] || ''));
+  const sent = r => docClosed_(r[8]); // odesláno nebo jen evidence = účetní už nic neposíláme
   const num = r => String(r[COL_DNUM - 1] || '');
   const isInv = r => String(r[COL_DTYPE - 1]) === 'faktura';
   const day = r => isD(r[COL_DDUZP - 1]) ? r[COL_DDUZP - 1] : isD(r[1]) ? r[1] : null;
@@ -109,7 +109,7 @@ function dashRefresh_() {
   section(L, 'Poslední doklady');
   ov.setRowHeight(L + 1, 8);
   const H = L + 2;
-  const lt = [['Číslo', 'Datum', 'Dodavatel', '', 'Účel', '', 'Částka', 'Stav']].concat(last.map(r => [num(r), day(r) || '', String(r[3] || ''), '', String(r[4] || ''), '', Number(r[2]) || 0, sent(r) ? 'odesláno' : 'nový']));
+  const lt = [['Číslo', 'Datum', 'Dodavatel', '', 'Účel', '', 'Částka', 'Stav']].concat(last.map(r => [num(r), day(r) || '', String(r[3] || ''), '', String(r[4] || ''), '', Number(r[2]) || 0, /^jen evid/i.test(String(r[8] || '')) ? 'jen evidence' : sent(r) ? 'odesláno' : 'nový']));
   ov.getRange(H, 1, lt.length, 1).setNumberFormat('@');
   ov.getRange(H, 1, lt.length, W).setValues(lt).setVerticalAlignment('middle').setFontColor(INK);
   ov.getRange(H, 3, lt.length, 2).mergeAcross(); ov.getRange(H, 5, lt.length, 2).mergeAcross();

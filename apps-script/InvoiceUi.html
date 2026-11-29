@@ -49,6 +49,7 @@
       <label for="purpose">Účel (na co)</label><input id="purpose" placeholder="např. elektřina – prádelna 273">
       <label for="building">Budova (nepovinné)</label><select id="building"></select>
       <label for="note">Poznámka (nepovinná)</label><textarea id="note" rows="2"></textarea>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="evidOnly" style="width:auto"> Jen zapsat do evidence – neposílat účetní (už ji má)</label>
     </div>
     <div class="foot">
       <div id="msg" class="muted">Vyber fakturu vlevo.</div>
@@ -106,7 +107,7 @@ $('ai').onclick = () => {
 };
 function register(force) {
   if (!sel || busy) return;
-  const d = { id: sel.id, vendor: $('vendor').value, ico: $('ico').value, invNo: $('invNo').value, issued: $('issued').value, duzp: $('duzp').value, due: $('due').value, amount: $('amount').value, purpose: $('purpose').value, building: $('building').value, note: $('note').value, force: !!force };
+  const d = { id: sel.id, vendor: $('vendor').value, ico: $('ico').value, invNo: $('invNo').value, issued: $('issued').value, duzp: $('duzp').value, due: $('due').value, amount: $('amount').value, purpose: $('purpose').value, building: $('building').value, note: $('note').value, evidOnly: $('evidOnly').checked, force: !!force };
   lock(true); msg('Registruji…');
   google.script.run.withSuccessHandler(r => {
     lock(false);

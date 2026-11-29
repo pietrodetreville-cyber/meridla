@@ -6,6 +6,11 @@
 // nastavuje se z menu Administrace → Doklady → Nastavit e-mail účetní.
 
 const SHEET_DOCS = 'Doklady', DOCS_FOLDER = 'Doklady';
+// Stav „jen evidence“: doklad je zapsaný v naší evidenci, ale účetní se NEPOSÍLÁ (účetní ho už má). Nemá zaškrtávátko k odeslání,
+// nepočítá se do „neodesláno účetní“ a odeslání ho přeskočí. V tabulce jde stav kdykoli přepsat (na „nový“ = znovu k odeslání).
+const DOC_ONLY = 'jen evidence';
+function docClosed_(st) { return /^(odesl|jen evid)/i.test(String(st || '').trim()); }
+function docStatus_(body) { return body && (body.evidOnly === true || body.evidOnly === 'true') ? DOC_ONLY : 'nový'; }
 // Doklady a Faktury jsou v samostatné Google tabulce „Doklady SVJ Od Vysoké“ ve složce SVJ_app/OSTRE (TESTOVACI).
 // Vytvoří se sama při prvním použití; její ID je ve vlastnosti skriptu DOCS_SS. Při otevření má vlastní menu Doklady.
 function docsFileName_() { return 'Doklady SVJ Od Vysoké' + (props_().getProperty('ENV') === 'test' ? ' – TEST' : ''); }
@@ -94,8 +99,10 @@ function docAppend_(sh, vals) {
 // u odeslaných dokladů zaškrtávátko k odeslání zmizí (odeslat jde jen jednou)
 function clearSentChecks_(sh) {
   const v = docRows_(sh), a1 = [], col = dc_(sh, COL_DSEL);
-  v.forEach((r, i) => { if (/^odesl/i.test(String(r[8] || '')) && r[COL_DSEL - 1] !== '') a1.push(sh.getRange(i + 2, col).getA1Notation()); });
+  const add = [];
+  v.forEach((r, i) => { if (docClosed_(r[8]) && r[COL_DSEL - 1] !== '') a1.push(sh.getRange(i + 2, col).getA1Notation()); else if (r[9] && !docClosed_(r[8]) && r[COL_DSEL - 1] === '') add.push(sh.getRange(i + 2, col).getA1Notation()); });
   if (a1.length) sh.getRangeList(a1).removeCheckboxes().clearContent();
+  if (add.length) sh.getRangeList(add).insertCheckboxes();
   return a1.length;
 }
 const COL_DSEL = 13, COL_DBATCH = 14, COL_DMSG = 15, COL_DNUM = 16, COL_DTYPE = 17, COL_DINVNO = 18, COL_DDUZP = 19, COL_DDUE = 20;
@@ -162,7 +169,7 @@ function docsSheet_() {
   linkifyPhotos_(sh, c[7], c[COL_DNUM - 1]);
   if (added.indexOf('Vybrat k odeslání') >= 0 && sh.getLastRow() > 1) {
     const st = docRows_(sh);
-    st.forEach((r, i) => { if (r[9] && !/^odesl/i.test(String(r[8] || ''))) sh.getRange(i + 2, c[COL_DSEL - 1]).insertCheckboxes(); });
+    st.forEach((r, i) => { if (r[9] && !docClosed_(r[8])) sh.getRange(i + 2, c[COL_DSEL - 1]).insertCheckboxes(); });
   }
   added.length = 0; // doplnění hlavičky jen jednou
   return sh;
@@ -185,8 +192,8 @@ function receiptSave_(body, who) {
     if (sh.getLastRow() > 1 && sh.getRange(2, dc_(sh, 10), sh.getLastRow() - 1, 1).getValues().some(r => String(r[0]) === rid)) return { ok: true, dup: true, rid: rid };
     const num = nextDocNum_(sh, date), name = num + '.jpg';
     const url = child_(driveRoot_(), DOCS_FOLDER).createFile(Utilities.newBlob(Utilities.base64Decode(body.photo), 'image/jpeg', name)).getUrl();
-    const row = docAppend_(sh, [new Date(), date, amount, String(body.vendor || '').slice(0, 120), String(body.purpose).slice(0, 200), String(body.building || '').slice(0, 40), who, url, 'nový', rid, String(body.note || '').slice(0, 300), '', false, '', '', num, 'paragon']);
-    sh.getRange(row, dc_(sh, COL_DSEL)).insertCheckboxes();
+    const row = docAppend_(sh, [new Date(), date, amount, String(body.vendor || '').slice(0, 120), String(body.purpose).slice(0, 200), String(body.building || '').slice(0, 40), who, url, docStatus_(body), rid, String(body.note || '').slice(0, 300), '', docStatus_(body) === DOC_ONLY ? '' : false, '', '', num, 'paragon']);
+    if (docStatus_(body) !== DOC_ONLY) sh.getRange(row, dc_(sh, COL_DSEL)).insertCheckboxes();
     setPhotoLink_(sh, row, dc_(sh, 8), '📷 ' + num, url);
     return { ok: true, rid: rid, num: num };
   } finally { lock.releaseLock(); }
@@ -211,7 +218,8 @@ function receiptsStats_(rows) {
     const inv = String(r[COL_DTYPE - 1] || '') === 'faktura', s = inv ? out.faktura : out.paragon, a = Number(r[2]) || 0;
     s.count++;
     if (ymd(inv ? (d(r[COL_DDUZP - 1]) || r[1]) : r[1]).slice(0, 7) === ym) { s.month++; s.monthSum += a; }
-    if (!/^odesl/i.test(String(r[8] || ''))) { s.unsent++; s.unsentSum += a; }
+    if (!docClosed_(r[8])) { s.unsent++; s.unsentSum += a; }
+    if (/^jen evid/i.test(String(r[8] || ''))) s.evid = (s.evid || 0) + 1;
     if (inv && ymd(r[COL_DDUE - 1]) >= today) s.up.push({ due: r[COL_DDUE - 1].toISOString(), dueYmd: ymd(r[COL_DDUE - 1]), vendor: String(r[3] || ''), amount: a, num: String(r[COL_DNUM - 1] || '') });
   });
   out.faktura.up = out.faktura.up.sort((x, y) => x.dueYmd < y.dueYmd ? -1 : x.dueYmd > y.dueYmd ? 1 : 0).slice(0, 3);
@@ -304,7 +312,7 @@ function receiptsSendCore_(who, pick, message, extra) {
   try {
     const v = docRows_(sh), tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
     const chosen = [], skipped = [];
-    v.forEach((r, i) => { if (r[9] && pick(r)) (/^odesl/i.test(String(r[8] || '')) ? skipped : chosen).push({ n: i + 2, r: r }); });
+    v.forEach((r, i) => { if (r[9] && pick(r)) (docClosed_(r[8]) ? skipped : chosen).push({ n: i + 2, r: r }); });
     if (!chosen.length) return { ok: true, count: 0, skipped: skipped.length };
     const batch = chosen.slice(0, DOCS_MAX_MAIL), files = [], lines = [], items = [];
     let sum = 0;
@@ -387,7 +395,7 @@ function setAccountant() {
 function selectedCount_() {
   const dss = docsSSIfExists_(), sh = dss && dss.getSheetByName(SHEET_DOCS);
   if (!sh || sh.getLastRow() < 2) return 0;
-  return docRows_(sh).filter(r => r[COL_DSEL - 1] === true && r[9] && !/^odesl/i.test(String(r[8] || ''))).length;
+  return docRows_(sh).filter(r => r[COL_DSEL - 1] === true && r[9] && !docClosed_(r[8])).length;
 }
 function sendReceipts() {
   const ui = SpreadsheetApp.getUi(), n = selectedCount_(), to = props_().getProperty('ACCOUNTANT');
@@ -412,7 +420,7 @@ function sendReceipts() {
 function receiptsDialogSend(message, extra) {
   const r = receiptsSendCore_(Session.getActiveUser().getEmail() || 'správce (tabulka)', row => row[COL_DSEL - 1] === true, message, extra);
   if (!r.ok) return r.error === 'noaccountant' ? 'Nejdřív nastav e-mail účetní.' : r.error === 'email' ? 'E-mail navíc nevypadá jako platná adresa.' : 'Odeslání se nepovedlo.';
-  if (!r.count) return r.skipped ? 'Vybrané doklady už byly odeslané.' : 'Nic není vybráno.';
+  if (!r.count) return r.skipped ? 'Vybrané doklady už byly odeslané (nebo jsou jen v evidenci).' : 'Nic není vybráno.';
   dashRefreshSafe_();
   return 'Odesláno ' + r.count + ' dokladů na ' + r.to + (r.cc && r.cc.length ? ' (v kopii ' + r.cc.join(', ') + ')' : '') + ' a zapsáno do listu Faktury.' + (r.more ? ' Zbývá ještě ' + r.more + ' vybraných, pošli je znovu.' : '');
 }

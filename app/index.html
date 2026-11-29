@@ -95,6 +95,10 @@ img.shot{width:100%;border-radius:10px;display:block}
 .drow{display:flex;justify-content:space-between;gap:10px;font-size:.86rem;padding:5px 0;border-top:1px solid var(--line)}
 .drow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drow b{flex:none;font-variant-numeric:tabular-nums}
+.evid{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.evid input{width:22px;height:22px;flex:none;margin:1px 0 0;accent-color:#7c3aed}
+.evid:has(input:checked){border-color:#7c3aed;background:color-mix(in srgb,#7c3aed 10%,transparent)}
+.chip.evid0{background:color-mix(in srgb,#7c3aed 14%,transparent);color:var(--fg)}
 .hubt .hico{width:3.1rem;height:3.1rem;border-radius:50%;display:grid;place-items:center;font-size:1.65rem;line-height:1;flex:none;background:color-mix(in srgb,var(--tc) 16%,var(--pop));box-shadow:0 4px 12px color-mix(in srgb,var(--tc) 28%,transparent)}
 .hubt .ht{min-width:0}
 .hubt b{display:block;font-size:.9rem;line-height:1.2;hyphens:auto}
@@ -373,6 +377,7 @@ body.adminmode #hero,body.adminmode #sbar,body.adminmode #list,body.adminmode #h
       <label for="rpurpose">Účel (na co)</label><input id="rpurpose" type="text" autocomplete="off" placeholder="např. žárovky do sklepa">
       <label for="rbuild">Budova (nepovinné)</label><select id="rbuild" style="width:100%"></select>
       <label for="rnote">Poznámka (nepovinná)</label><input id="rnote" type="text" autocomplete="off">
+      <label class="evid" for="revid"><input type="checkbox" id="revid"><span><b>Jen zapsat do evidence</b><br><span class="note">Neposílat účetní (už ho má). Volba zůstane zapnutá, dokud ji nevypneš.</span></span></label>
       <div class="note warn" id="rstat" style="min-height:1.2em;margin-top:6px"></div>
       <div class="row"><button id="rsave" type="button">Uložit doklad</button><button class="sec" id="rcancel" type="button">Zrušit</button></div>
     </div>
@@ -444,7 +449,7 @@ const ENDPOINTS = {
   test: 'https://script.google.com/macros/s/AKfycbxs9B0HfgFENA7_BO4VSgoAY8gHmhxAC32D5nKJf902OufOF6bqKSR-T9N1ZInRk_Hm/exec' // testovací skript
 };
 const ENDPOINT = ENDPOINTS[ENV], NS = ENV === 'test' ? 'T:' : '';
-const VERSION = '1.56.0';
+const VERSION = '1.57.0';
 const $ = id => document.getElementById(id);
 const lsGet = k => { try { return localStorage.getItem(NS + k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(NS + k, v); } catch (e) {} };
@@ -705,6 +710,9 @@ async function showRecordPhoto(pid, title) {
 // ================= doklady (paragony) =================
 let rPhoto = '', rBusy = false;
 const fmtKc = v => Number(v).toLocaleString('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' Kč';
+// stav dokladu: odesláno / jen evidence (účetní se neposílá) = uzavřeno, jinak nový (čeká na odeslání účetní)
+const docEvid = x => /^jen evid/i.test(x.status || ''), docClosed = x => /^(odesl|jen evid)/i.test(x.status || '');
+const docChip = x => docEvid(x) ? '<span class="chip evid0">jen evidence</span>' : /^odesl/i.test(x.status || '') ? '<span class="chip ok">odesláno</span>' : '<span class="chip todo">nový</span>';
 let rMode = 'paragon', rMime = 'image/jpeg', rAll = null, rStats = null, rAccMail = false, hubNav = false;
 const isInv = () => rMode === 'faktura';
 function openDocs(mode) {
@@ -720,7 +728,7 @@ function openDocs(mode) {
   $('rvendorl').textContent = inv ? 'Dodavatel' : 'Obchod / dodavatel';
   $('rvendor').placeholder = inv ? 'název firmy' : 'např. Hornbach';
   $('rpurpose').placeholder = inv ? 'např. servis kotlů' : 'např. žárovky do sklepa';
-  $('rsave').textContent = inv ? 'Uložit fakturu' : 'Uložit doklad';
+  paintEvid();
   show('docs'); rReset(); paintReceipts(); loadReceipts();
 }
 function openHub() { if (!canDocs) { show('home'); return; } paintHub(); show('hub'); fetchHubDocs(); }
@@ -751,7 +759,7 @@ function paintHub() {
       const t = '<div class="dnote">' + (hubErr ? 'Bez připojení, přehled nejde načíst.' : 'Načítám…') + '</div>';
       h += card('r', '#e08a00', '🧾 Účtenky' + mine, t) + card('f', '#7c3aed', '📄 Faktury' + mine, t);
     } else {
-      const unsent = a => a.filter(x => !/^odesl/i.test(x.status)), sum = a => a.reduce((t, x) => t + (Number(x.amount) || 0), 0);
+      const unsent = a => a.filter(x => !docClosed(x)), sum = a => a.reduce((t, x) => t + (Number(x.amount) || 0), 0);
       const vend = x => esc(String(x.vendor || '–').replace(/,\s*IČO.*$/, ''));
       const recs = rAll.filter(x => x.type !== 'faktura'), invs = rAll.filter(x => x.type === 'faktura'), rl = recs[0];
       // souhrny počítá server ze všech dokladů (seznam má jen posledních 60); bez nich (starší skript) dopočet ze seznamu
@@ -777,6 +785,9 @@ async function fetchHubDocs() {
 $('hubdash').onclick = e => { const c = e.target.closest && e.target.closest('.dcard'); if (!c) return; if (c.dataset.go === 'm') $('hubm').click(); else openDocs(c.dataset.go === 'f' ? 'faktura' : 'paragon'); };
 $('hdocs').onclick = openHub;
 $('hubm').onclick = () => { hubNav = true; show('home'); };
+$('revid').checked = lsGet('meridla.evid') === '1';
+const paintEvid = () => { $('rsave').textContent = $('revid').checked ? 'Uložit do evidence' : (isInv() ? 'Uložit fakturu' : 'Uložit doklad'); };
+$('revid').onchange = () => { try { localStorage.setItem('meridla.evid', $('revid').checked ? '1' : '0'); } catch (e) {} paintEvid(); };
 $('hubr').onclick = () => openDocs('paragon');
 $('hubf').onclick = () => openDocs('faktura');
 
@@ -855,7 +866,7 @@ async function saveInvoice(force) {
   if (issued && issued > ymdOf(new Date())) return ($('rstat').textContent = 'Datum vystavení nesmí být v budoucnosti.');
   if ($('ramount').value.trim() === '' || !isFinite(amount)) return ($('rstat').textContent = 'Zadej částku jako číslo.');
   if (!purpose) return ($('rstat').textContent = 'Napiš účel (na co faktura je).');
-  const body = { token: token(), action: 'invoice', file: rPhoto, mime: rMime, issued: issued, duzp: duzp, due: $('rdue').value, amount: Math.round(amount * 100) / 100, vendor: $('rvendor').value.trim(), ico: $('rico').value.trim(), invNo: $('rinvno').value.trim(), purpose: purpose, building: $('rbuild').value, note: $('rnote').value.trim(), clientId: newClientId(), force: !!force };
+  const body = { token: token(), action: 'invoice', file: rPhoto, mime: rMime, issued: issued, duzp: duzp, due: $('rdue').value, amount: Math.round(amount * 100) / 100, vendor: $('rvendor').value.trim(), ico: $('rico').value.trim(), invNo: $('rinvno').value.trim(), purpose: purpose, building: $('rbuild').value, note: $('rnote').value.trim(), evidOnly: $('revid').checked, clientId: newClientId(), force: !!force };
   const queueIt = async msg => { try { await idbAdd(body); await showQueue(); toast(msg, 5500); rReset(); flushQueue(); } catch (e) { $('rstat').textContent = 'Fakturu se nepodařilo uložit do telefonu.'; } };
   if (navigator.onLine === false) return queueIt('Faktura je uložená v telefonu a odešle se sama, až bude signál.');
   rLock(true); $('rstat').innerHTML = '<span class="spin sm"></span>Ukládám fakturu…';
@@ -864,7 +875,7 @@ async function saveInvoice(force) {
   if (!r) return queueIt('Odeslání se nepovedlo. Faktura je uložená v telefonu a odešle se sama.');
   if (!r.ok && r.dup) { $('rstat').textContent = ''; if (confirm(r.error + '\n\nZapsat ji přesto znovu?')) return saveInvoice(true); return; }
   if (!r.ok) { $('rstat').textContent = r.error === 'forbidden' ? 'Nemáš oprávnění zapisovat doklady.' : String(r.error || 'Uložení se nepovedlo.'); return; }
-  toast(r.dup ? 'Faktura už byla uložena.' : 'Faktura uložena' + (r.num ? ' jako ' + r.num : '') + ' ✓', 4000); rReset(); loadReceipts();
+  toast(r.dup ? 'Faktura už byla uložena.' : 'Faktura uložena' + (r.num ? ' jako ' + r.num : '') + (body.evidOnly ? ' jen do evidence (účetní se neposílá)' : '') + ' ✓', 4000); rReset(); loadReceipts();
 }
 $('rsave').onclick = async () => {
   if (rBusy) return;
@@ -875,7 +886,7 @@ $('rsave').onclick = async () => {
   if (date > ymdOf(new Date())) return ($('rstat').textContent = 'Datum nesmí být v budoucnosti.');
   if ($('ramount').value.trim() === '' || !isFinite(amount)) return ($('rstat').textContent = 'Zadej částku jako číslo.');
   if (!purpose) return ($('rstat').textContent = 'Napiš účel (na co se nakupovalo).');
-  const body = { token: token(), action: 'receipt', photo: rPhoto, date: date, amount: Math.round(amount * 100) / 100, vendor: $('rvendor').value.trim(), purpose: purpose, building: $('rbuild').value, note: $('rnote').value.trim(), clientId: newClientId() };
+  const body = { token: token(), action: 'receipt', photo: rPhoto, date: date, amount: Math.round(amount * 100) / 100, vendor: $('rvendor').value.trim(), purpose: purpose, building: $('rbuild').value, note: $('rnote').value.trim(), evidOnly: $('revid').checked, clientId: newClientId() };
   const queueIt = async msg => { try { await idbAdd(body); await showQueue(); toast(msg, 5500); rReset(); flushQueue(); } catch (e) { $('rstat').textContent = 'Doklad se nepodařilo uložit do telefonu.'; } };
   if (navigator.onLine === false) return queueIt('Doklad je uložený v telefonu a odešle se sám, až bude signál.');
   rLock(true); $('rstat').innerHTML = '<span class="spin sm"></span>Ukládám doklad…';
@@ -883,7 +894,7 @@ $('rsave').onclick = async () => {
   rLock(false);
   if (!r) return queueIt('Odeslání se nepovedlo. Doklad je uložený v telefonu a odešle se sám.');
   if (!r.ok) { $('rstat').textContent = r.error === 'forbidden' ? 'Nemáš oprávnění zapisovat doklady.' : r.error === 'future' ? 'Datum nesmí být v budoucnosti.' : r.error === 'data' || r.error === 'date' ? 'Zkontroluj datum, částku a účel.' : 'Uložení se nepovedlo.'; return; }
-  toast(r.dup ? 'Doklad už byl uložen.' : 'Doklad uložen' + (r.num ? ' jako ' + r.num : '') + ' ✓', 4000); rReset(); loadReceipts();
+  toast(r.dup ? 'Doklad už byl uložen.' : 'Doklad uložen' + (r.num ? ' jako ' + r.num : '') + (body.evidOnly ? ' jen do evidence (účetní se neposílá)' : '') + ' ✓', 4000); rReset(); loadReceipts();
 };
 async function loadReceipts() {
   const box = $('rlist');
@@ -899,10 +910,10 @@ function paintReceipts() {
   if (!rAll) { box.innerHTML = '<p class="note">Načítám…</p>'; $('rsendacc').classList.add('hide'); return; }
   {
     const r = { items: rAll.filter(x => (x.type === 'faktura') === inv), accountant: rAccMail };
-    const esc = x => String(x || '').replace(/</g, '&lt;'), sent = x => /^odesl/i.test(x.status);
+    const esc = x => String(x || '').replace(/</g, '&lt;'), sent = docClosed;
     // kdo odesílá účetní, vybírá nové doklady zaškrtnutím
     rItems = {}; r.items.forEach(x => { rItems[x.rid] = x; });
-    box.innerHTML = r.items.length ? r.items.map(x => '<div class="hrow" data-rid="' + esc(x.rid).replace(/"/g, '') + '">' + (canAcc && !sent(x) ? '<input type="checkbox" class="rsel" data-rid="' + esc(x.rid).replace(/"/g, '') + '" aria-label="Vybrat k odeslání">' : '') + '<span style="flex:1">' + (x.num ? '<b>' + esc(x.num) + '</b> · ' : '') + fmtDay(x.date) + (x.type === 'faktura' ? ' · 📄 faktura' + (x.invNo ? ' č. ' + esc(x.invNo) : '') : '') + '<br><span class="note">' + esc(x.vendor || '–') + ' · ' + esc(x.purpose) + (x.building ? ' · ' + esc(x.building) : '') + '</span><br><span class="src">' + esc(x.who) + (x.pid ? ' · <a href="#" data-pid="' + x.pid.replace(/[^\w-]/g, '') + '" data-t="doklad">' + (x.type === 'faktura' ? '📄 náhled' : '📷 fotka') + '</a>' : '') + '</span></span><span style="text-align:right"><b>' + fmtKc(x.amount) + '</b><br>' + (sent(x) ? '<span class="chip ok">odesláno</span>' : '<span class="chip todo">nový</span>') + '</span></div>').join('') : '<p class="note">' + (inv ? 'Zatím žádné faktury.' : 'Zatím žádné paragony.') + '</p>';
+    box.innerHTML = r.items.length ? r.items.map(x => '<div class="hrow" data-rid="' + esc(x.rid).replace(/"/g, '') + '">' + (canAcc && !sent(x) ? '<input type="checkbox" class="rsel" data-rid="' + esc(x.rid).replace(/"/g, '') + '" aria-label="Vybrat k odeslání">' : '') + '<span style="flex:1">' + (x.num ? '<b>' + esc(x.num) + '</b> · ' : '') + fmtDay(x.date) + (x.type === 'faktura' ? ' · 📄 faktura' + (x.invNo ? ' č. ' + esc(x.invNo) : '') : '') + '<br><span class="note">' + esc(x.vendor || '–') + ' · ' + esc(x.purpose) + (x.building ? ' · ' + esc(x.building) : '') + '</span><br><span class="src">' + esc(x.who) + (x.pid ? ' · <a href="#" data-pid="' + x.pid.replace(/[^\w-]/g, '') + '" data-t="doklad">' + (x.type === 'faktura' ? '📄 náhled' : '📷 fotka') + '</a>' : '') + '</span></span><span style="text-align:right"><b>' + fmtKc(x.amount) + '</b><br>' + docChip(x) + '</span></div>').join('') : '<p class="note">' + (inv ? 'Zatím žádné faktury.' : 'Zatím žádné paragony.') + '</p>';
     $('rsendacc').classList.toggle('hide', !(canAcc && r.accountant && r.items.some(x => !sent(x))));
     $('raccnote').classList.toggle('hide', !(canAcc && !r.accountant)); $('raccnote').textContent = 'E-mail účetní není nastavený. Nastav ho v tabulce: Měřidla → Doklady → Nastavit e-mail účetní.';
     paintSel();
@@ -921,13 +932,13 @@ $('rlist').addEventListener('click', e => {
 // ---- detail dokladu
 let rItems = {}, rdPid = '';
 function openReceipt(x) {
-  const esc = v => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;'), sent = /^odesl/i.test(x.status), inv = x.type === 'faktura';
+  const esc = v => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;'), sent = /^odesl/i.test(x.status || ''), inv = x.type === 'faktura';
   const day = v => v ? fmtDay(v) : '';
   const when = v => { if (!v) return ''; const d = new Date(v); return fmtDay(v) + ' ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
   $('rdnum').textContent = x.num || 'Doklad bez čísla';
   $('rdtype').textContent = inv ? '📄 Faktura' + (x.invNo ? ' č. ' + x.invNo : '') : '📷 Paragon / účtenka';
   $('rdamt').textContent = fmtKc(x.amount);
-  $('rdstat').innerHTML = sent ? '<span class="chip ok">odesláno</span>' : '<span class="chip">nový</span>';
+  $('rdstat').innerHTML = docChip(x);
   const rows = [], add = (k, v) => { if (v) rows.push('<dt>' + k + '</dt><dd>' + v + '</dd>'); }, sec = t => rows.push('<div class="rdsec">' + t + '</div>');
   add('Dodavatel', esc(x.vendor || '–'));
   add('Účel', esc(x.purpose));
@@ -939,6 +950,7 @@ function openReceipt(x) {
   add('Zapsal(a)', esc(x.who));
   add('Zapsáno', when(x.entered));
   if (sent) { sec('Účetní'); add('Odesláno', when(x.sent)); add('Dávka', esc(x.batch)); add('Zpráva', esc(x.msg)); }
+  else if (docEvid(x)) { sec('Účetní'); rows.push('<dd style="grid-column:1/-1" class="note">Jen v naší evidenci – účetní se neposílá (už ho má).</dd>'); }
   else if (canAcc) { sec('Účetní'); rows.push('<dd style="grid-column:1/-1" class="note">Zatím neodesláno. Pošleš ho zaškrtnutím v seznamu a tlačítkem 📧 Odeslat vybrané.</dd>'); }
   $('rddl').innerHTML = rows.join('');
   // náhled fotky / první stránky faktury
